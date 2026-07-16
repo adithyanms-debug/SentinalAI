@@ -1,3 +1,6 @@
+from contextlib import asynccontextmanager
+import logging
+
 from fastapi import FastAPI
 from app.db.postgres import Base, engine
 from app.db import base
@@ -11,9 +14,32 @@ from app.api import (
     fir_routes,
     criminal_routes,
     dashboard_routes,
+    ai_routes,
 )
 
-app = FastAPI(title="SentinelAI Backend")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan — runs on startup and shutdown."""
+    # Initialize pgvector extension on startup
+    try:
+        from app.db.postgres import SessionLocal
+        from app.db.init_pgvector import init_pgvector
+
+        db = SessionLocal()
+        try:
+            init_pgvector(db)
+        finally:
+            db.close()
+        logger.info("pgvector initialization complete.")
+    except Exception as e:
+        logger.warning("pgvector initialization skipped: %s", e)
+    yield
+
+
+app = FastAPI(title="SentinelAI Backend", lifespan=lifespan)
 
 Base.metadata.create_all(bind=engine)
 
@@ -26,8 +52,10 @@ app.include_router(dashboard_routes.router, prefix="/api/dashboard", tags=["Dash
 app.include_router(analytics_routes.router, prefix="/api/analytics", tags=["Analytics"])
 app.include_router(case_search_routes.router, prefix="/api/cases", tags=["Case Search"])
 app.include_router(case_detail_routes.router, prefix="/api/cases", tags=["Case Detail"])
+app.include_router(ai_routes.router, prefix="/api/ai", tags=["AI"])
 
 
 @app.get("/")
 def root():
     return {"message": "SentinelAI backend running"}
+
